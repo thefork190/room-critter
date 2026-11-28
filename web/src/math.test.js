@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {motion,depthMeters,depthIndex,inPlacementRange,sampledDepthState} from './math.js';
+import {motion,depthMeters,depthIndex,placementRange,reticleScale,sampledDepthState} from './math.js';
 test('same path and heading as Android, in meters',()=>{
   assert.deepEqual(motion(0),{x:0,y:0,heading:Math.PI/2});
   for(let i=0;i<100;i++){const p=motion(i/3);assert.ok(Math.abs(p.x)<=.35 && p.y>=0 && p.y<=.015);}
@@ -26,11 +26,17 @@ test('normalized depth lookup is top-left and rejects samples outside the image'
   assert.equal(depthIndex(NaN,.5,4,3),-1);
 });
 
-test('room-scale placement rejects the far hit shown on device',()=>{
-  assert.equal(inPlacementRange(1.2),true);
-  assert.equal(inPlacementRange(4),true);
-  assert.equal(inPlacementRange(6.8),false);
-  assert.equal(inPlacementRange(NaN),false);
+test('a distant hit warns but is still eligible for placement',()=>{
+  assert.equal(placementRange(1.2),'near');
+  assert.equal(placementRange(4),'near');
+  assert.equal(placementRange(6.8),'far');
+  assert.equal(placementRange(NaN),'none');
+  assert.equal(placementRange(0),'none');
+});
+test('distant rings scale up for visibility, with a cap',()=>{
+  assert.equal(reticleScale(.4),1);
+  assert.ok(reticleScale(5)>1);
+  assert.equal(reticleScale(10),4);
 });
 test('far readings cannot hide the critter; nearby foreground still can',()=>{
   assert.equal(sampledDepthState(5.96,6.77),'out of range');

@@ -20,12 +20,16 @@ export function depthIndex(x,y,width,height){
   return Math.floor(y*height)*width+Math.floor(x*width);
 }
 
-// Bound this tabletop/room-scale trial to where depth estimates are useful.
-export const MAX_PLACEMENT_METERS=4;
+// Prefer nearby room-scale placement without suppressing valid distant hits.
+export const PREFERRED_PLACEMENT_METERS=4;
 export const MAX_MASK_METERS=5;
 export const DEPTH_BIAS_METERS=.035;
-export function inPlacementRange(distance){
-  return Number.isFinite(distance)&&distance>0&&distance<=MAX_PLACEMENT_METERS;
+export function placementRange(distance){
+  if(!Number.isFinite(distance)||distance<=0)return 'none';
+  return distance<=PREFERRED_PLACEMENT_METERS?'near':'far';
+}
+export function reticleScale(distance){
+  return Math.max(1, Math.min(4,distance/1.6));
 }
 export function sampledDepthState(real,virtual){
   if(!Number.isFinite(real)||real<=0)return 'missing';

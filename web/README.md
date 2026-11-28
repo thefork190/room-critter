@@ -4,7 +4,7 @@ A standalone browser prototype. The Android source and build are unchanged. Both
 
 - Viewer: Three.js WebGPU where available, with a WebGL fallback and an explicit backend label.
 - AR: Three.js WebGL + WebXR, with a generic hit test instead of a floor-plane-count gate. A supported anchor tracks the placement; a fixed pose is the fallback. The critter stays upright even when a hit normal is tilted.
-- Occlusion: optional CPU-optimized WebXR depth, converted to meters and sampled in the critter material using the per-frame normalized view-to-depth transform. This room-scale trial rejects placement hits beyond 4 m. Missing or invalid depth and samples beyond 5 m do not mask the critter. This is a diagnostic implementation, not a claim that depth or anchor behavior is equivalent to the native APK.
+- Occlusion: optional CPU-optimized WebXR depth, converted to meters and sampled in the critter material using the per-frame normalized view-to-depth transform. Placement hits beyond 4 m remain usable and show a larger amber ring. Missing or invalid depth and samples beyond 5 m do not mask the critter. This is a diagnostic implementation, not a claim that depth or anchor behavior is equivalent to the native APK.
 - The camera and depth are used in the browser only. No recording, network upload, analytics or external runtime asset loading is implemented.
 
 ## Build and verify

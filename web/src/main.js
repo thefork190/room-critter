@@ -2,7 +2,7 @@
 import * as T from 'three';
 import {WebGPURenderer} from 'three/webgpu';
 import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
-import {motion,depthMeters,depthIndex,inPlacementRange,MAX_PLACEMENT_METERS,MAX_MASK_METERS,DEPTH_BIAS_METERS,sampledDepthState} from './math.js';
+import {motion,depthMeters,depthIndex,placementRange,reticleScale,PREFERRED_PLACEMENT_METERS,MAX_MASK_METERS,DEPTH_BIAS_METERS,sampledDepthState} from './math.js';
 
 const $=id=>document.getElementById(id);
 const viewport=$('viewport'), enter=$('enter'), overlay=$('overlay');
@@ -178,9 +178,14 @@ function drawAR(time,frame){
   const hitPose=hit?.getPose(space);
   const h=hitPose?.transform.position,c=pose?.transform.position;
   const hitDistance=h&&c?Math.hypot(h.x-c.x,h.y-c.y,h.z-c.z):NaN;
-  const placeable=inPlacementRange(hitDistance);
+  const range=placementRange(hitDistance);
+  const placeable=range!=='none';
   reticle.visible=placeable&&!basePose;
-  if(reticle.visible){reticle.matrix.fromArray(hitPose.transform.matrix);reticle.matrixWorldNeedsUpdate=true;}
+  if(reticle.visible){
+    reticle.matrix.fromArray(hitPose.transform.matrix);reticle.matrixWorldNeedsUpdate=true;
+    ring.scale.setScalar(reticleScale(hitDistance));
+    ring.material.color.setHex(range==='far'?0xffbd62:0xa9ff84);
+  }
   if(wantPlace){wantPlace=false;if(!basePose&&placeable)place(hit,hitPose);}
   let anchorTracked=false;
   if(anchor&&pose){
@@ -192,11 +197,11 @@ function drawAR(time,frame){
   animate(time);
   if(time-lastHud>180){
     lastHud=time;
-    status.textContent=!pose?'Tracking lost. Move slowly and look for texture.':basePose?'Placed. Walk sideways and check alignment.':placeable?'Tap to place the critter.':hitPose?'Hit is too far. Aim at a textured surface within '+MAX_PLACEMENT_METERS+' m.':'Scan a textured surface until the ring appears.';
+    status.textContent=!pose?'Tracking lost. Move slowly and look for texture.':basePose?'Placed. Walk sideways and check alignment.':range==='far'?'Far surface. Tap to place, or aim within '+PREFERRED_PLACEMENT_METERS+' m for a clearer test.':placeable?'Tap to place the critter.':'No surface hit yet. Scan a textured surface slowly.';
     measured.copy(origin.position);
     const coords=basePose?[measured.x,measured.y,measured.z].map(n=>n.toFixed(2)).join(', ')+' m':'–';
     const anchorState=anchor?(anchorTracked?'tracked':'temporarily lost'):(basePose?'fixed pose':'not placed');
-    stats.textContent='Pose: '+(pose?(pose.emulatedPosition?'emulated':'tracked'):'unavailable')+' | Hit: '+(hitPose?hitDistance.toFixed(2)+' m'+(placeable?'':' (out of range)'):'none')+'\nAnchor: '+anchorState+' | Position: '+coords+'\nAnchor offset: '+(anchorTracked?((anchorPos.distanceTo(basePose))*100).toFixed(1)+' cm':'–')+'\nDepth: '+depth+' | Mask: '+(useDepth.value?'on':'off')+'\nAt critter: '+depthProbe()+(arError?'\n'+arError:'');
+    stats.textContent='Pose: '+(pose?(pose.emulatedPosition?'emulated':'tracked'):'unavailable')+' | Hit: '+(placeable?hitDistance.toFixed(2)+' m'+(range==='far'?' (far)':''):'none')+'\nAnchor: '+anchorState+' | Position: '+coords+'\nAnchor offset: '+(anchorTracked?((anchorPos.distanceTo(basePose))*100).toFixed(1)+' cm':'–')+'\nDepth: '+depth+' | Mask: '+(useDepth.value?'on':'off')+'\nAt critter: '+depthProbe()+(arError?'\n'+arError:'');
   }
   ar.render(scene,camera);
 }
