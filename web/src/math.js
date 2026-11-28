@@ -14,3 +14,8 @@ export function depthMeters(buffer,width,height,format,scale,target){
   for(let i=0;i<n;i++){const value=input[i]*scale;target[i]=Number.isFinite(value)&&value>0?value:0;}
   return true;
 }
+
+export function depthIndex(x,y,width,height){
+  if(!(x>=0&&x<1&&y>=0&&y<1))return -1;
+  return Math.floor(y*height)*width+Math.floor(x*width);
+}

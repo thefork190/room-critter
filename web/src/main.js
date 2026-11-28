@@ -2,7 +2,7 @@
 import * as T from 'three';
 import {WebGPURenderer} from 'three/webgpu';
 import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
-import {motion,depthMeters} from './math.js';
+import {motion,depthMeters,depthIndex} from './math.js';
 
 const $=id=>document.getElementById(id);
 const viewport=$('viewport'), enter=$('enter'), overlay=$('overlay');
@@ -21,7 +21,8 @@ const route=new T.Group(); origin.add(route);
 const meterTexture={value:new T.DataTexture(new Float32Array(1),1,1,T.RedFormat,T.FloatType)};
 meterTexture.value.needsUpdate=true;
 const normMatrix={value:new T.Matrix4()}, useDepth={value:false}, bias={value:.035};
-let depthSize='', depthData;
+let depthSize='', depthData, depthFrame=null;
+const samplePoint=new T.Vector4(), cameraDepthView=new T.Matrix4(), depthProjection=new T.Matrix4();
 const arMaterial=new T.MeshStandardMaterial({roughness:.87,side:T.DoubleSide});
 arMaterial.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,{realDepthTexture:meterTexture,normDepthFromView:normMatrix,useRealDepth:useDepth,depthBias:bias});
@@ -109,9 +110,11 @@ function restore(){
   viewer?.setAnimationLoop(time=>{animate(time);viewer.render(scene,camera);});ui();
 }
 function readDepth(frame,view){
-  useDepth.value=false;
-  if(!view||session.depthUsage!=='cpu-optimized'||typeof frame.getDepthInformation!=='function')return 'unavailable';
+  useDepth.value=false;depthFrame=null;
+  if(!view)return 'no camera pose';
+  if(typeof frame.getDepthInformation!=='function')return 'API unavailable';
   try{
+    if(session.depthUsage!=='cpu-optimized')return 'not enabled by browser';
     const info=frame.getDepthInformation(view);
     if(!info)return 'waiting for a depth frame';
     const {width,height}=info;
@@ -127,8 +130,27 @@ function readDepth(frame,view){
     if(!depthMeters(info.data,width,height,session.depthDataFormat,info.rawValueToMeters,depthData))return 'unsupported depth format';
     normMatrix.value.fromArray(info.normDepthBufferFromNormView.matrix);
     meterTexture.value.needsUpdate=true;useDepth.value=mask;
+    depthFrame={width,height,view};
     return key+' / '+session.depthDataFormat;
-  }catch{return 'unavailable this frame';}
+  }catch(error){return 'unavailable ('+(error?.name??'unknown')+')';}
+}
+function depthProbe(){
+  if(!depthFrame||!origin.visible)return '–';
+  const {width,height,view}=depthFrame;
+  cameraDepthView.fromArray(view.transform.inverse.matrix);
+  depthProjection.fromArray(view.projectionMatrix);
+  samplePoint.set(origin.position.x+route.position.x,origin.position.y+route.position.y+.1,origin.position.z,1);
+  samplePoint.applyMatrix4(cameraDepthView);
+  const virtual=-samplePoint.z;
+  samplePoint.applyMatrix4(depthProjection);
+  if(virtual<=0||samplePoint.w<=0)return 'offscreen';
+  const x=.5+.5*samplePoint.x/samplePoint.w,y=.5-.5*samplePoint.y/samplePoint.w;
+  if(x<0||x>=1||y<0||y>=1)return 'offscreen';
+  samplePoint.set(x,y,0,1).applyMatrix4(normMatrix.value);
+  const i=depthIndex(samplePoint.x/samplePoint.w,samplePoint.y/samplePoint.w,width,height);
+  const real=i<0?0:depthData[i];
+  if(!real)return 'no real sample at critter';
+  return 'real '+real.toFixed(2)+' m / critter '+virtual.toFixed(2)+' m'+(virtual>real+bias.value?' (foreground)':'');
 }
 function place(hit,pose){
   const p=pose.transform.position;
@@ -168,7 +190,7 @@ function drawAR(time,frame){
     measured.copy(origin.position);
     const coords=basePose?[measured.x,measured.y,measured.z].map(n=>n.toFixed(2)).join(', ')+' m':'–';
     const anchorState=anchor?(anchorTracked?'tracked':'temporarily lost'):(basePose?'fixed pose':'not placed');
-    stats.textContent='Pose: '+(pose?(pose.emulatedPosition?'emulated':'tracked'):'unavailable')+' | Hit: '+(hitPose?'yes':'no')+'\nAnchor: '+anchorState+' | Position: '+coords+'\nAnchor offset: '+(anchorTracked?((anchorPos.distanceTo(basePose))*100).toFixed(1)+' cm':'–')+'\nDepth: '+depth+' | Mask: '+(useDepth.value?'on':'off')+(arError?'\n'+arError:'');
+    stats.textContent='Pose: '+(pose?(pose.emulatedPosition?'emulated':'tracked'):'unavailable')+' | Hit: '+(hitPose?'yes':'no')+'\nAnchor: '+anchorState+' | Position: '+coords+'\nAnchor offset: '+(anchorTracked?((anchorPos.distanceTo(basePose))*100).toFixed(1)+' cm':'–')+'\nDepth: '+depth+' | Mask: '+(useDepth.value?'on':'off')+'\nAt critter: '+depthProbe()+(arError?'\n'+arError:'');
   }
   ar.render(scene,camera);
 }

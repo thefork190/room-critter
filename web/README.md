@@ -13,6 +13,6 @@ From this directory: `npm ci`, `npm test`, `npm run build`. The static output is
 
 ## Phone test
 
-In standalone Chrome on the OnePlus 15, hit **Start AR**, slowly scan a textured surface, then tap once the ring appears. Hold a box between the phone and the critter. Toggle **Occlusion** with the same geometry, and note whether the HUD reports live dimensions or unavailable depth. Walk sideways and back to check apparent drift. **Anchor offset** only measures changes in the reported pose relative to placement, not ground-truth drift. Use **Re-place** to start over.
+In standalone Chrome on the OnePlus 15, hit **Start AR**, slowly scan a textured surface, then tap once the ring appears. Hold a textured box 0.5–1 m from the phone and between the phone and the critter. Move the phone sideways a little to build a stable depth estimate. Toggle **Occlusion** with the same geometry, and note whether the HUD reports live dimensions or unavailable depth. The At critter readout compares a single real-depth sample with the virtual point; it is not a whole-object measurement. Walk sideways and back to check apparent drift. **Anchor offset** only measures changes in the reported pose relative to placement, not ground-truth drift. Use **Re-place** to start over.
 
 On Safari, check that the viewer loads, animates and identifies its renderer. Real camera, depth, tracking and WebGPU hardware behavior require a device test.
