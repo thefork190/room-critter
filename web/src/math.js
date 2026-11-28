@@ -19,3 +19,16 @@ export function depthIndex(x,y,width,height){
   if(!(x>=0&&x<1&&y>=0&&y<1))return -1;
   return Math.floor(y*height)*width+Math.floor(x*width);
 }
+
+// Bound this tabletop/room-scale trial to where depth estimates are useful.
+export const MAX_PLACEMENT_METERS=4;
+export const MAX_MASK_METERS=5;
+export const DEPTH_BIAS_METERS=.035;
+export function inPlacementRange(distance){
+  return Number.isFinite(distance)&&distance>0&&distance<=MAX_PLACEMENT_METERS;
+}
+export function sampledDepthState(real,virtual){
+  if(!Number.isFinite(real)||real<=0)return 'missing';
+  if(real>MAX_MASK_METERS)return 'out of range';
+  return virtual>real+DEPTH_BIAS_METERS?'foreground':'behind';
+}

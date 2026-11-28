@@ -2,7 +2,7 @@
 import * as T from 'three';
 import {WebGPURenderer} from 'three/webgpu';
 import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
-import {motion,depthMeters,depthIndex} from './math.js';
+import {motion,depthMeters,depthIndex,inPlacementRange,MAX_PLACEMENT_METERS,MAX_MASK_METERS,DEPTH_BIAS_METERS,sampledDepthState} from './math.js';
 
 const $=id=>document.getElementById(id);
 const viewport=$('viewport'), enter=$('enter'), overlay=$('overlay');
@@ -20,12 +20,12 @@ const route=new T.Group(); origin.add(route);
 
 const meterTexture={value:new T.DataTexture(new Float32Array(1),1,1,T.RedFormat,T.FloatType)};
 meterTexture.value.needsUpdate=true;
-const normMatrix={value:new T.Matrix4()}, useDepth={value:false}, bias={value:.035};
+const normMatrix={value:new T.Matrix4()}, useDepth={value:false}, bias={value:DEPTH_BIAS_METERS}, maxMaskDepth={value:MAX_MASK_METERS};
 let depthSize='', depthData, depthFrame=null;
 const samplePoint=new T.Vector4(), cameraDepthView=new T.Matrix4(), depthProjection=new T.Matrix4();
 const arMaterial=new T.MeshStandardMaterial({roughness:.87,side:T.DoubleSide});
 arMaterial.onBeforeCompile=shader=>{
-  Object.assign(shader.uniforms,{realDepthTexture:meterTexture,normDepthFromView:normMatrix,useRealDepth:useDepth,depthBias:bias});
+  Object.assign(shader.uniforms,{realDepthTexture:meterTexture,normDepthFromView:normMatrix,useRealDepth:useDepth,depthBias:bias,maxMaskDepth});
   shader.vertexShader='varying vec4 vRoomClip;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nvRoomClip = gl_Position;');
   shader.fragmentShader=`
     varying vec4 vRoomClip;
@@ -33,6 +33,7 @@ arMaterial.onBeforeCompile=shader=>{
     uniform mat4 normDepthFromView;
     uniform bool useRealDepth;
     uniform float depthBias;
+    uniform float maxMaskDepth;
   `+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`
     #include <clipping_planes_fragment>
     if (useRealDepth && vRoomClip.w > 0.0) {
@@ -41,7 +42,7 @@ arMaterial.onBeforeCompile=shader=>{
       vec2 uv = mapped.xy / mapped.w;
       if (all(greaterThanEqual(uv,vec2(0.0))) && all(lessThan(uv,vec2(1.0)))) {
         float realMeters = texture2D(realDepthTexture,uv).r;
-        if (realMeters > 0.0 && vRoomClip.w > realMeters + depthBias) discard;
+        if (realMeters > 0.0 && realMeters <= maxMaskDepth && vRoomClip.w > realMeters + depthBias) discard;
       }
     }
   `);
@@ -149,8 +150,10 @@ function depthProbe(){
   samplePoint.set(x,y,0,1).applyMatrix4(normMatrix.value);
   const i=depthIndex(samplePoint.x/samplePoint.w,samplePoint.y/samplePoint.w,width,height);
   const real=i<0?0:depthData[i];
-  if(!real)return 'no real sample at critter';
-  return 'real '+real.toFixed(2)+' m / critter '+virtual.toFixed(2)+' m'+(virtual>real+bias.value?' (foreground)':'');
+  const state=sampledDepthState(real,virtual);
+  if(state==='missing')return 'no real sample at critter';
+  return 'real '+real.toFixed(2)+' m / critter '+virtual.toFixed(2)+' m'+
+    (state==='foreground'?' (foreground)':state==='out of range'?' (too far; ignored)':'');
 }
 function place(hit,pose){
   const p=pose.transform.position;
@@ -173,9 +176,12 @@ function drawAR(time,frame){
   const pose=frame.getViewerPose(space);
   const hit=hitSource&&pose?frame.getHitTestResults(hitSource)[0]:null;
   const hitPose=hit?.getPose(space);
-  reticle.visible=!!hitPose&&!basePose;
+  const h=hitPose?.transform.position,c=pose?.transform.position;
+  const hitDistance=h&&c?Math.hypot(h.x-c.x,h.y-c.y,h.z-c.z):NaN;
+  const placeable=inPlacementRange(hitDistance);
+  reticle.visible=placeable&&!basePose;
   if(reticle.visible){reticle.matrix.fromArray(hitPose.transform.matrix);reticle.matrixWorldNeedsUpdate=true;}
-  if(wantPlace){wantPlace=false;if(!basePose&&hitPose)place(hit,hitPose);}
+  if(wantPlace){wantPlace=false;if(!basePose&&placeable)place(hit,hitPose);}
   let anchorTracked=false;
   if(anchor&&pose){
     const p=frame.getPose(anchor.anchorSpace,space)?.transform.position;
@@ -186,11 +192,11 @@ function drawAR(time,frame){
   animate(time);
   if(time-lastHud>180){
     lastHud=time;
-    status.textContent=!pose?'Tracking lost. Move slowly and look for texture.':basePose?'Placed. Walk sideways and check alignment.':hitPose?'Tap to place the critter.':'Scan a textured surface until the ring appears.';
+    status.textContent=!pose?'Tracking lost. Move slowly and look for texture.':basePose?'Placed. Walk sideways and check alignment.':placeable?'Tap to place the critter.':hitPose?'Hit is too far. Aim at a textured surface within '+MAX_PLACEMENT_METERS+' m.':'Scan a textured surface until the ring appears.';
     measured.copy(origin.position);
     const coords=basePose?[measured.x,measured.y,measured.z].map(n=>n.toFixed(2)).join(', ')+' m':'–';
     const anchorState=anchor?(anchorTracked?'tracked':'temporarily lost'):(basePose?'fixed pose':'not placed');
-    stats.textContent='Pose: '+(pose?(pose.emulatedPosition?'emulated':'tracked'):'unavailable')+' | Hit: '+(hitPose?'yes':'no')+'\nAnchor: '+anchorState+' | Position: '+coords+'\nAnchor offset: '+(anchorTracked?((anchorPos.distanceTo(basePose))*100).toFixed(1)+' cm':'–')+'\nDepth: '+depth+' | Mask: '+(useDepth.value?'on':'off')+'\nAt critter: '+depthProbe()+(arError?'\n'+arError:'');
+    stats.textContent='Pose: '+(pose?(pose.emulatedPosition?'emulated':'tracked'):'unavailable')+' | Hit: '+(hitPose?hitDistance.toFixed(2)+' m'+(placeable?'':' (out of range)'):'none')+'\nAnchor: '+anchorState+' | Position: '+coords+'\nAnchor offset: '+(anchorTracked?((anchorPos.distanceTo(basePose))*100).toFixed(1)+' cm':'–')+'\nDepth: '+depth+' | Mask: '+(useDepth.value?'on':'off')+'\nAt critter: '+depthProbe()+(arError?'\n'+arError:'');
   }
   ar.render(scene,camera);
 }

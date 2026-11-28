@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {motion,depthMeters,depthIndex} from './math.js';
+import {motion,depthMeters,depthIndex,inPlacementRange,sampledDepthState} from './math.js';
 test('same path and heading as Android, in meters',()=>{
   assert.deepEqual(motion(0),{x:0,y:0,heading:Math.PI/2});
   for(let i=0;i<100;i++){const p=motion(i/3);assert.ok(Math.abs(p.x)<=.35 && p.y>=0 && p.y<=.015);}
@@ -24,4 +24,18 @@ test('normalized depth lookup is top-left and rejects samples outside the image'
   assert.equal(depthIndex(.1,.5,4,3),4);
   assert.equal(depthIndex(1,.5,4,3),-1);
   assert.equal(depthIndex(NaN,.5,4,3),-1);
+});
+
+test('room-scale placement rejects the far hit shown on device',()=>{
+  assert.equal(inPlacementRange(1.2),true);
+  assert.equal(inPlacementRange(4),true);
+  assert.equal(inPlacementRange(6.8),false);
+  assert.equal(inPlacementRange(NaN),false);
+});
+test('far readings cannot hide the critter; nearby foreground still can',()=>{
+  assert.equal(sampledDepthState(5.96,6.77),'out of range');
+  assert.equal(sampledDepthState(12.92,6.78),'out of range');
+  assert.equal(sampledDepthState(1.1,1.35),'foreground');
+  assert.equal(sampledDepthState(1.33,1.35),'behind');
+  assert.equal(sampledDepthState(0,1.35),'missing');
 });
